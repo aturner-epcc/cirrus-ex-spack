@@ -32,25 +32,31 @@ class Vasp(MakefilePackage):
     variant("shmem", default=True, description="Enable use_shmem build flag for shared memory")
     variant("hdf5", default=False, when="@6.2:", description="Enable HDF5 support for wavefunction output")
     variant("wannier90", default=False, description="Enable Wannier90 interface for maximally localized Wannier functions")
-    variant("libbeef", default=False, description="Enable libBEEF support for Bayesian Error Estimation Functional")
-    variant("vaspml", default=False, description="Enable VASP ML support for machine learning potentials")
 
     depends_on("c", type="build")
     depends_on("cxx", type="build")
     depends_on("fortran", type="build")
 
     # Cray system dependencies for Cirrus
-    depends_on("cray-fftw")
-    depends_on("cray-libsci")
-    depends_on("cray-mpich")
+    # Use virtuals to allow flexibility, but default to Cray libraries on Cirrus
+    depends_on("fftw-api")
+    depends_on("blas")
+    depends_on("lapack")
+    depends_on("mpi")
     depends_on("rsync", type="build")
+
+    # VASP 6.x requires SCALAPACK
+    depends_on("scalapack", when="@6:")
 
     # Optional feature dependencies
     depends_on("hdf5+fortran+mpi", when="+hdf5")
     depends_on("wannier90", when="+wannier90")
-    # libBEEF and VASP ML would need to be available in the Spack repo
-    # depends_on("libbeef", when="+libbeef")
-    # depends_on("vasp-ml", when="+vaspml")
+
+    # Propagate OpenMP to FFTW and BLAS providers
+    depends_on("fftw+openmp", when="+openmp ^[virtuals=fftw-api] fftw")
+    depends_on("cray-fftw+openmp", when="+openmp ^[virtuals=fftw-api] cray-fftw")
+    depends_on("openblas threads=openmp", when="+openmp ^[virtuals=blas] openblas")
+    depends_on("cray-libsci+openmp", when="+openmp ^[virtuals=blas] cray-libsci")
 
     # VASP 6.x requires GCC 9 or later for full Fortran 2008 support
     conflicts("%gcc@:8", msg="GFortran before 9.x does not support all features needed to build VASP")
@@ -86,8 +92,8 @@ class Vasp(MakefilePackage):
         cflags = ["-fPIC", "-DAAD_"]
         fflags = ["-w"]
 
-        # Include flags - cray-fftw provides FFTW
-        incs = [spec["cray-fftw"].headers.include_flags]
+        # Include flags - use fftw-api virtual
+        incs = [spec["fftw-api"].headers.include_flags]
 
         # Enable shared memory support on Cray systems
         if spec.satisfies("+shmem"):
@@ -120,12 +126,11 @@ class Vasp(MakefilePackage):
             elif os.path.exists(join_path("arch", "makefile.include.gnu")):
                 make_include = join_path("arch", "makefile.include.gnu")
 
-        # Cray-specific library configuration
-        # cray-libsci provides BLAS, LAPACK, and SCALAPACK
-        # The Cray compiler wrappers automatically link these when -lsci_mpi or similar is used
-        blas_libs = spec["cray-libsci"].libs
-        lapack_libs = spec["cray-libsci"].libs
-        scalapack_libs = spec["cray-libsci"].libs
+        # Use BLAS, LAPACK, and SCALAPACK from spec
+        # On Cray systems with cray-libsci, this will use the optimized libraries
+        blas_libs = spec["blas"].libs
+        lapack_libs = spec["lapack"].libs
+        scalapack_libs = spec["scalapack"].libs
 
         llibs.extend([
             blas_libs.ld_flags,
@@ -133,20 +138,20 @@ class Vasp(MakefilePackage):
             scalapack_libs.ld_flags,
         ])
 
-        # Set up MPI compiler wrappers from cray-mpich
-        fc = [spec["cray-mpich"].mpifc]
-        fcl = [spec["cray-mpich"].mpifc]
+        # Set up MPI compiler wrappers - use the MPI provider's wrappers
+        fc = [spec["mpi"].mpifc]
+        fcl = [spec["mpi"].mpifc]
 
         # OpenMP configuration
         omp_flag = self.compiler.openmp_flag
         if spec.satisfies("+openmp"):
             cpp_options.extend(["-Dsysv", "-D_OPENMP"])
             # Use OpenMP-enabled FFTW
-            llibs.extend(["-ldl", spec["cray-fftw:openmp"].libs.ld_flags])
+            llibs.extend(["-ldl", spec["fftw-api:openmp"].libs.ld_flags])
             fc.append(omp_flag)
             fcl.append(omp_flag)
         else:
-            llibs.append(spec["cray-fftw"].libs.ld_flags)
+            llibs.append(spec["fftw-api"].libs.ld_flags)
 
         # HDF5 support (VASP 6.2+)
         if spec.satisfies("+hdf5"):
@@ -158,20 +163,6 @@ class Vasp(MakefilePackage):
         if spec.satisfies("+wannier90"):
             cpp_options.append("-DVASP2WANNIER90")
             llibs.append(spec["wannier90"].libs.ld_flags)
-
-        # libBEEF support for Bayesian Error Estimation Functional
-        if spec.satisfies("+libbeef"):
-            cpp_options.append("-Dlibbeef")
-            # libBEEF library would need to be linked here
-            # llibs.append(spec["libbeef"].libs.ld_flags)
-            # incs.append(spec["libbeef"].headers.include_flags)
-
-        # VASP ML support for machine learning potentials
-        if spec.satisfies("+vaspml"):
-            cpp_options.append("-DML")
-            # VASP ML library would need to be linked here
-            # llibs.append(spec["vasp-ml"].libs.ld_flags)
-            # incs.append(spec["vasp-ml"].headers.include_flags)
 
         # GCC 10+ requires -fallow-argument-mismatch for some MPI Fortran interfaces
         if spec.satisfies("%gcc@10:"):
