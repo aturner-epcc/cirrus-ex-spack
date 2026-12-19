@@ -30,6 +30,10 @@ class Vasp(MakefilePackage):
 
     variant("openmp", default=False, description="Enable OpenMP support")
     variant("shmem", default=True, description="Enable use_shmem build flag for shared memory")
+    variant("hdf5", default=False, when="@6.2:", description="Enable HDF5 support for wavefunction output")
+    variant("wannier90", default=False, description="Enable Wannier90 interface for maximally localized Wannier functions")
+    variant("libbeef", default=False, description="Enable libBEEF support for Bayesian Error Estimation Functional")
+    variant("vaspml", default=False, description="Enable VASP ML support for machine learning potentials")
 
     depends_on("c", type="build")
     depends_on("cxx", type="build")
@@ -41,8 +45,19 @@ class Vasp(MakefilePackage):
     depends_on("cray-mpich")
     depends_on("rsync", type="build")
 
+    # Optional feature dependencies
+    depends_on("hdf5+fortran+mpi", when="+hdf5")
+    depends_on("wannier90", when="+wannier90")
+    # libBEEF and VASP ML would need to be available in the Spack repo
+    # depends_on("libbeef", when="+libbeef")
+    # depends_on("vasp-ml", when="+vaspml")
+
     # VASP 6.x requires GCC 9 or later for full Fortran 2008 support
     conflicts("%gcc@:8", msg="GFortran before 9.x does not support all features needed to build VASP")
+
+    # Wannier90 3.x with MPI variant does not work with VASP
+    # See: https://vasp.at/wiki/Makefile.include#Wannier90_(optional)
+    conflicts("^wannier90@3:+mpi", msg="Wannier90 3.x with +mpi does not work with VASP")
 
     def url_for_version(self, version):
         return "file://{0}/vasp.{1}.tgz".format(os.getcwd(), version)
@@ -132,6 +147,31 @@ class Vasp(MakefilePackage):
             fcl.append(omp_flag)
         else:
             llibs.append(spec["cray-fftw"].libs.ld_flags)
+
+        # HDF5 support (VASP 6.2+)
+        if spec.satisfies("+hdf5"):
+            cpp_options.append("-DVASP_HDF5")
+            llibs.append(spec["hdf5:fortran"].libs.ld_flags)
+            incs.append(spec["hdf5"].headers.include_flags)
+
+        # Wannier90 interface
+        if spec.satisfies("+wannier90"):
+            cpp_options.append("-DVASP2WANNIER90")
+            llibs.append(spec["wannier90"].libs.ld_flags)
+
+        # libBEEF support for Bayesian Error Estimation Functional
+        if spec.satisfies("+libbeef"):
+            cpp_options.append("-Dlibbeef")
+            # libBEEF library would need to be linked here
+            # llibs.append(spec["libbeef"].libs.ld_flags)
+            # incs.append(spec["libbeef"].headers.include_flags)
+
+        # VASP ML support for machine learning potentials
+        if spec.satisfies("+vaspml"):
+            cpp_options.append("-DML")
+            # VASP ML library would need to be linked here
+            # llibs.append(spec["vasp-ml"].libs.ld_flags)
+            # incs.append(spec["vasp-ml"].headers.include_flags)
 
         # GCC 10+ requires -fallow-argument-mismatch for some MPI Fortran interfaces
         if spec.satisfies("%gcc@10:"):
