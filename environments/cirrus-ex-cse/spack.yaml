@@ -42,6 +42,8 @@ spack:
   - petsc@3.23.4 -fortran %aocc_all
   - gromacs %gcc
   - subversion %gcc
+  - vasp@6.6.1 +openmp %gcc_all
+  - vasp@6.6.1 ~openmp %gcc_all
 
   concretizer:
     unify: false

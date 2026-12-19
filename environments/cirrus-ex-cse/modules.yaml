@@ -48,6 +48,8 @@
           - tmux
           - quantum-espresso ^cmake@4 %gcc_all
           - subversion %gcc
+          - vasp@6.6.1 +openmp %gcc
+          - vasp@6.6.1 ~openmp %gcc
 
 
         'hierarchy:':
