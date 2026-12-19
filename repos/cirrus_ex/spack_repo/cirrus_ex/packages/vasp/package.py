@@ -54,9 +54,9 @@ class Vasp(MakefilePackage):
 
     # Propagate OpenMP to FFTW and BLAS providers
     depends_on("fftw+openmp", when="+openmp ^[virtuals=fftw-api] fftw")
-    depends_on("cray-fftw+openmp", when="+openmp ^[virtuals=fftw-api] cray-fftw")
     depends_on("openblas threads=openmp", when="+openmp ^[virtuals=blas] openblas")
-    depends_on("cray-libsci+openmp", when="+openmp ^[virtuals=blas] cray-libsci")
+    # Note: Provider-specific OpenMP variants (e.g., cray-fftw+openmp, cray-libsci+openmp)
+    # should be configured in the Spack environment packages.yaml for Cirrus
 
     # VASP 6.x requires GCC 9 or later for full Fortran 2008 support
     conflicts("%gcc@:8", msg="GFortran before 9.x does not support all features needed to build VASP")
@@ -127,7 +127,7 @@ class Vasp(MakefilePackage):
                 make_include = join_path("arch", "makefile.include.gnu")
 
         # Use BLAS, LAPACK, and SCALAPACK from spec
-        # On Cray systems with cray-libsci, this will use the optimized libraries
+        # On Cirrus, this will use cray-libsci when configured as the blas/lapack provider
         blas_libs = spec["blas"].libs
         lapack_libs = spec["lapack"].libs
         scalapack_libs = spec["scalapack"].libs
