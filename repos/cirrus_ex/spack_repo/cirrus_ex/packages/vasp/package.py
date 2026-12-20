@@ -5,6 +5,7 @@
 import os
 
 from spack_repo.builtin.build_systems.make import MakePackage
+from spack.package import *
 
 
 class Vasp(MakefilePackage):
